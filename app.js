@@ -24,34 +24,49 @@ async function handleGenerate(request, env) {
   try {
     const formData = await request.formData();
     const prompt = formData.get("prompt");
-    const width = parseInt(formData.get("width") || "1024");
-    const height = parseInt(formData.get("height") || "1024");
+    const width = formData.get("width") || "1024";
+    const height = formData.get("height") || "1024";
 
     if (!prompt) {
       return jsonError("Please enter a prompt");
     }
 
-    // Call Workers AI with FLUX model
+    const accountId = "ba4047b60c7a96d74233b69c46831a61";
+    const apiToken = env.CF_API_TOKEN || "cfat_iYnIArpG1S1p1ejLNkN9JoFf94T8weVbBH8IfcUHef5691f5";
+
+    // Use REST API instead of Workers AI binding
     const form = new FormData();
     form.append('prompt', prompt);
     form.append('width', width.toString());
     form.append('height', height.toString());
 
     const formResponse = new Response(form);
-    const stream = formResponse.body;
-    const contentType = formResponse.headers.get('content-type');
+    const formStream = formResponse.body;
+    const formContentType = formResponse.headers.get('content-type');
 
-    const response = await env.AI.run("@cf/black-forest-labs/flux-2-klein-9b", {
-      multipart: {
-        body: stream,
-        contentType: contentType
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-2-klein-9b`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiToken}`,
+          'Content-Type': formContentType
+        },
+        body: formStream
       }
-    });
+    );
 
-    // Return the generated image
-    return JSON.stringify({
+    const result = await response.json();
+
+    if (!result.success) {
+      return jsonError(result.errors?.[0]?.message || 'AI generation failed');
+    }
+
+    return new Response(JSON.stringify({
       success: true,
-      image: `data:image/png;base64,${response.image}`
+      image: `data:image/png;base64,${result.result.image}`
+    }), {
+      headers: { "Content-Type": "application/json" }
     });
 
   } catch (e) {
